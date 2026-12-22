@@ -1,0 +1,41 @@
+name: oci-retry
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+jobs:
+  try:
+    runs-on: ubuntu-latest
+    env:
+      T: ${{ secrets.OCI_TENANCY }}
+      NTFY: ${{ secrets.NTFY_TOPIC }}
+    steps:
+      - run: pip install oci-cli
+      - name: Configure OCI
+        run: |
+          mkdir -p ~/.oci
+          echo "${{ secrets.OCI_KEY }}" > ~/.oci/key.pem
+          chmod 600 ~/.oci/key.pem
+          printf "[DEFAULT]\nuser=${{ secrets.OCI_USER }}\nfingerprint=${{ secrets.OCI_FINGERPRINT }}\ntenancy=$T\nregion=ap-mumbai-1\nkey_file=$HOME/.oci/key.pem\n" > ~/.oci/config
+      - name: Try to launch
+        run: |
+          EXIST=$(oci compute instance list --compartment-id "$T" --display-name n8n \
+            --query 'data[?"lifecycle-state"!=`TERMINATED`] | length(@)' --raw-output)
+          if [ "$EXIST" != "0" ]; then echo "Instance already exists"; exit 0; fi
+          echo "${{ secrets.SSH_PUB }}" > ssh.pub
+          AD=$(oci iam availability-domain list --compartment-id "$T" --query 'data[0].name' --raw-output)
+          OUT=$(oci compute instance launch \
+            --availability-domain "$AD" --compartment-id "$T" \
+            --shape VM.Standard.A1.Flex \
+            --shape-config '{"ocpus":2,"memoryInGBs":16}' \
+            --image-id "${{ secrets.OCI_IMAGE }}" \
+            --subnet-id "${{ secrets.OCI_SUBNET }}" \
+            --assign-public-ip true --display-name n8n \
+            --ssh-authorized-keys-file ssh.pub 2>&1) || true
+          if echo "$OUT" | grep -q '"lifecycle-state"'; then
+            curl -s -d "VM created! Check Oracle console for the IP" ntfy.sh/$NTFY
+            echo "SUCCESS"
+          else
+            echo "$OUT" | grep -i -m1 "capacity" || echo "$OUT"
+          fi
