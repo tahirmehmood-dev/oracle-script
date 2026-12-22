@@ -10,6 +10,7 @@ jobs:
     env:
       T: ${{ secrets.OCI_TENANCY }}
       NTFY: ${{ secrets.NTFY_TOPIC }}
+      OCI_CLI_SUPPRESS_FILE_PERMISSIONS_WARNING: "True"
     steps:
       - run: pip install oci-cli
       - name: Configure OCI
@@ -18,11 +19,12 @@ jobs:
           echo "${{ secrets.OCI_KEY }}" > ~/.oci/key.pem
           chmod 600 ~/.oci/key.pem
           printf "[DEFAULT]\nuser=${{ secrets.OCI_USER }}\nfingerprint=${{ secrets.OCI_FINGERPRINT }}\ntenancy=$T\nregion=ap-mumbai-1\nkey_file=$HOME/.oci/key.pem\n" > ~/.oci/config
+          chmod 600 ~/.oci/config
       - name: Try to launch
         run: |
           EXIST=$(oci compute instance list --compartment-id "$T" --display-name n8n \
-            --query 'data[?"lifecycle-state"!=`TERMINATED`] | length(@)' --raw-output)
-          if [ "$EXIST" != "0" ]; then echo "Instance already exists"; exit 0; fi
+            --query 'data[?"lifecycle-state"!=`TERMINATED`] | length(@)' --raw-output 2>/dev/null | tail -1)
+          if [ "$EXIST" != "0" ]; then echo "Instance already exists: $EXIST"; exit 0; fi
           echo "${{ secrets.SSH_PUB }}" > ssh.pub
           AD=$(oci iam availability-domain list --compartment-id "$T" --query 'data[0].name' --raw-output)
           OUT=$(oci compute instance launch \
