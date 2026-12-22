@@ -22,9 +22,14 @@ jobs:
           chmod 600 ~/.oci/config
       - name: Try to launch
         run: |
-          EXIST=$(oci compute instance list --compartment-id "$T" --display-name n8n \
-            --query 'data[?"lifecycle-state"!=`TERMINATED`] | length(@)' --raw-output 2>/dev/null | tail -1)
-          if [ "$EXIST" != "0" ]; then echo "Instance already exists: $EXIST"; exit 0; fi
+          LIST=$(oci compute instance list --compartment-id "$T" --display-name n8n 2>&1); RC=$?
+          if [ $RC -ne 0 ]; then
+            echo "LIST FAILED:"; echo "$LIST" | head -20; exit 1
+          fi
+          COUNT=$(echo "$LIST" | jq '[.data[]? | select(."lifecycle-state" != "TERMINATED")] | length' 2>/dev/null)
+          COUNT=${COUNT:-0}
+          echo "Existing n8n instances: $COUNT"
+          if [ "$COUNT" != "0" ]; then echo "Instance already exists"; exit 0; fi
           echo "${{ secrets.SSH_PUB }}" > ssh.pub
           AD=$(oci iam availability-domain list --compartment-id "$T" --query 'data[0].name' --raw-output)
           OUT=$(oci compute instance launch \
@@ -39,5 +44,5 @@ jobs:
             curl -s -d "VM created! Check Oracle console for the IP" ntfy.sh/$NTFY
             echo "SUCCESS"
           else
-            echo "$OUT" | grep -i -m1 "capacity" || echo "$OUT"
+            echo "$OUT" | head -15
           fi
