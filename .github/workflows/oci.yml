@@ -33,7 +33,7 @@ jobs:
           OUT=$(oci compute instance launch \
             --availability-domain "$AD" --compartment-id "$T" \
             --shape VM.Standard.A1.Flex \
-            --shape-config '{"ocpus":2,"memoryInGBs":16}' \
+            --shape-config '{"ocpus":1,"memoryInGBs":6}' \
             --image-id "${{ secrets.OCI_IMAGE }}" \
             --subnet-id "${{ secrets.OCI_SUBNET }}" \
             --assign-public-ip true --display-name n8n \
